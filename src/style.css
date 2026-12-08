@@ -92,6 +92,18 @@ select.btn { padding-right: 6px; }
 .part svg { width: 64px; height: 48px; }
 .part span { font-size: 12px; font-weight: 500; line-height: 1.25; }
 .palette-hint { font-size: 11.5px; color: var(--muted); margin: 0; padding: 10px 12px; border-top: 1px solid var(--line); }
+.steps { padding: 12px; gap: 10px; overflow-y: auto; font-size: 13px; }
+.steps p { margin: 0; color: var(--muted); }
+.steps-head { font-weight: 600; color: var(--text) !important; }
+.steps-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.steps-list li { display: flex; gap: 8px; align-items: baseline; padding: 6px 8px; border-radius: 7px; background: var(--panel-2); }
+.steps-list li::before { content: '○'; color: var(--muted); flex: none; }
+.steps-list li.done { color: var(--muted); }
+.steps-list li.done span { text-decoration: line-through; }
+.steps-list li.done::before { content: '✓'; color: var(--ok); }
+.steps-wrong { color: var(--danger) !important; }
+.steps-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.steps-badge { font: 600 10px var(--mono); color: var(--muted); }
 
 /* bottom dock */
 .bottom { height: var(--bottom-h); min-height: 120px; display: flex; flex-direction: column; flex: none; background: var(--panel); }
@@ -201,6 +213,7 @@ select.btn { padding-right: 6px; }
 .cs-dark { fill: #374151; }
 .cs-part-lbl { font: 9px var(--mono); fill: #6b5a3a; text-anchor: middle; }
 .cs-lcd { font: 15px var(--mono); }
+.cs-pin-lbl { font: 700 9px var(--sans); fill: #2b2f36; paint-order: stroke; stroke: #fff8ee; stroke-width: 3px; stroke-linejoin: round; pointer-events: none; }
 .cs-key { font: 700 13px var(--mono); text-anchor: middle; pointer-events: none; }
 .cs-key-sm { font: 700 7px var(--mono); text-anchor: middle; pointer-events: none; }
 .cs-pulse { animation: pulse .35s infinite alternate; }
@@ -255,7 +268,6 @@ select.btn { padding-right: 6px; }
   .stage { height: 60vh; flex: none; }
   .splitter-v, .splitter-h { display: none; }
   .side { width: 100%; max-width: none; min-width: 0; }
-  .editor-wrap { height: 55vh; flex: none; }
   .bottom { height: 40vh; }
   .tb-sim { flex-wrap: wrap; }
   /* nothing may be wider than the phone: the editor, toolbars and tab strips scroll inside themselves */
@@ -279,6 +291,14 @@ select.btn { padding-right: 6px; }
   .side > .tabpane, .side > .tabs { flex: none; }
   .side > .tabpane.active { flex: 1 1 auto; min-height: 0; }
 }
+/* Examples: the list under its button, with a search box on top */
+.example-menu { position: fixed; z-index: 60; display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line-2); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .18); overflow: hidden; }
+.example-menu .search { flex: none; margin: 8px; }
+.example-list { flex: 1; min-height: 0; overflow: auto; padding: 0 6px 6px; }
+.example-item { display: block; width: 100%; text-align: left; padding: 7px 10px; border: 0; border-radius: 8px; background: none; cursor: pointer; font: inherit; color: inherit; }
+.example-item:hover, .example-item:focus-visible { background: var(--panel-2); outline: none; }
+.example-item:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.example-none { margin: 0; padding: 4px 16px 14px; color: var(--muted); font-size: 12.5px; }
 .sheet-handle { display: none; justify-content: center; align-items: center; height: 22px; flex: none; cursor: grab; touch-action: none; }
 .sheet-handle span { width: 42px; height: 5px; border-radius: 3px; background: var(--line-2); }
 
@@ -312,7 +332,6 @@ select.btn { padding-right: 6px; }
 .hamburger:hover { background: var(--panel-2); }
 .workspace.side-hidden > .side, .workspace.side-hidden > .splitter-v { display: none; }
 .tb-files { flex: none; }
-#exampleSelect { width: 150px; }
 .proj-name { width: auto; flex: 1 1 140px; max-width: 240px; }
 .btn-ilabel { display: inline-flex; align-items: center; gap: 5px; }
 /* narrower screens: icon-only buttons (labels stay as tooltips), compact brand */
@@ -320,7 +339,6 @@ select.btn { padding-right: 6px; }
   .btn-ilabel .lbl, .brand-name, .brand .chip { display: none; }
   .brand { padding-right: 10px; }
   .topbar, .tb-sim { gap: 6px; }
-  #exampleSelect { width: 128px; }
 }
 /* too narrow for one row: the simulation controls move to a second row of the top bar */
 @media (max-width: 1180px) {

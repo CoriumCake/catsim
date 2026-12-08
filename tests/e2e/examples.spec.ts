@@ -456,23 +456,53 @@ test('wiring problems pop up as alerts that point at the part', async ({ page })
   await expect(page.locator('#consoleOut')).toContainText('wrong way round');
 });
 
+test('FSR logger: the three readings are printed, and pressing a sensor raises its value', async ({ page }) => {
+  await loadExample(page, 'fsrlog'); await startSim(page);
+  const reading = async (n: number) => { const m = [...(await serial(page)).matchAll(new RegExp(`fsr${n}:(\\d+)`, 'g'))]; return m.length ? +m[m.length - 1][1] : -1; };
+  await expect.poll(() => serial(page), { timeout: 5000 }).toContain('FSR logger ready');
+  await expect.poll(() => reading(2), { timeout: 5000 }).toBeGreaterThanOrEqual(0);
+  for (const n of [1, 2, 3]) expect(await reading(n)).toBeLessThan(100); // untouched
+  await page.evaluate(() => window.CatSim.App.sim.setPressed('f2', true)); // a firm 10 N press
+  await expect.poll(() => reading(2), { timeout: 5000 }).toBeGreaterThan(3000);
+  expect(await reading(1)).toBeLessThan(100);
+  await page.evaluate(() => window.CatSim.App.sim.setPressed('f2', false));
+});
+
+test('buck-boost example: the output stays at 3.3 V while the battery goes from full (buck) to empty (boost)', async ({ page }) => {
+  await loadExample(page, 'buckboost'); await startSim(page);
+  const lastLine = async () => { const t = await serial(page), m = [...t.matchAll(/battery:([\d.]+) output:([\d.]+)/g)], l = m[m.length - 1], modes = [...t.matchAll(/\((buck|boost)\)/g)]; return { battery: l ? +l[1] : -1, output: l ? +l[2] : -1, mode: modes.length ? modes[modes.length - 1][1] : '' }; };
+  const setCharge = (charge: number) => page.evaluate((c) => { const A = window.CatSim.App; A.project.components.find((x: { id: string }) => x.id === 'bat1').props.charge = c; A.sim.syncProject(); }, charge);
+  await expect.poll(() => serial(page), { timeout: 5000 }).toContain('Buck-boost demo ready');
+  await expect.poll(async () => (await lastLine()).battery, { timeout: 5000 }).toBeGreaterThan(4.0); // full cell: about 4.2 V
+  let l = await lastLine();
+  expect(l.output).toBeGreaterThan(3.2); expect(l.output).toBeLessThan(3.4); expect(l.mode).toBe('buck');
+  await setCharge(0);
+  await expect.poll(async () => (await lastLine()).battery, { timeout: 5000 }).toBeLessThan(3.15); // empty cell: about 3.0 V
+  l = await lastLine();
+  expect(l.battery).toBeGreaterThan(2.8);
+  expect(l.output).toBeGreaterThan(3.2); expect(l.output).toBeLessThan(3.4); expect(l.mode).toBe('boost');
+  expect((await partState(page, 'esp32c3'))[0].off).toBe(false); // still running on the empty cell
+  await page.click('.tab[data-tab="plotPane"]');
+  await expect(page.locator('#plotLegend span')).toHaveCount(2);
+});
+
 test('pressure glove: battery-powered ESP32-C3, FSR press turns the RGB LED red and buzzes; the plotter graphs the fingers', async ({ page }) => {
   await loadExample(page, 'glove'); await startSim(page);
   await expect.poll(() => serial(page), { timeout: 5000 }).toContain('calibrated');
-  await page.evaluate(() => window.CatSim.App.sim.setPressed('f2', true)); // a firm 10 N press
+  await page.evaluate(() => window.CatSim.App.sim.setPressed('finger2', true)); // a firm 10 N press
   await expect.poll(async () => (await partState(page, 'rgb_led'))[0].r, { timeout: 5000 }).toBeGreaterThan(0.3);
   await expect.poll(async () => Math.abs((await partState(page, 'vibmotor'))[0].rpm), { timeout: 5000 }).toBeGreaterThan(3000);
   await page.click('.tab[data-tab="plotPane"]');
   await expect(page.locator('#plotLegend span')).toHaveCount(3);
   await expect(page.locator('#plotLegend')).toContainText('f2');
-  await page.evaluate(() => window.CatSim.App.sim.setPressed('f2', false));
+  await page.evaluate(() => window.CatSim.App.sim.setPressed('finger2', false));
 });
 
 test('the ON/OFF slide switch cuts the battery: the board shows "no power" and restarts when switched on', async ({ page }) => {
   await loadExample(page, 'glove'); await startSim(page);
   await expect.poll(() => serial(page), { timeout: 5000 }).toContain('calibrated');
   const flip = async () => {
-    const p = await page.evaluate(() => { const g = document.querySelector('.cs-comp[data-id="sw1"]') as SVGGraphicsElement; const r = g.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    const p = await page.evaluate(() => { const g = document.querySelector('.cs-comp[data-id="onOff"]') as SVGGraphicsElement; const r = g.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
     await page.mouse.click(p.x, p.y);
   };
   await flip();
@@ -486,7 +516,7 @@ test('every part in the Parts palette can be added, simulated and shown in 3D', 
   test.setTimeout(90_000);
   await loadExample(page, 'blink');
   await page.click('#addPart');
-  const types = await page.locator('#paletteList .part').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.type!));
+  const types = await page.locator('#paletteList .part[data-type]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.type!));
   const boards = await page.evaluate(() => Object.keys(window.CatSim.DEFS).filter((t) => window.CatSim.DEFS[t].board));
   for (const t of types) if (!boards.includes(t)) await page.click(`#paletteList .part[data-type="${t}"]`);
   const placed = await page.evaluate(() => window.CatSim.App.project.components.map((c: { type: string }) => c.type));
@@ -536,4 +566,48 @@ test('the parallel 16×2 LCD shows the sketch text in the app', async ({ page })
   await expect(page.locator('.cs-comp[data-id="lcd1"] text.cs-lcd').first()).toHaveText(/hello, world!/, { timeout: 5000 });
   const st = await partState(page, 'lcd_parallel');
   expect(st[0].d).toMatchObject({ kind: 'lcd', backlight: true });
+});
+
+test('the Examples list has a search box: typing filters it, Enter loads the first match, Escape closes it', async ({ page }) => {
+  const errors = await collectErrors(page);
+  await page.goto('/'); await page.waitForFunction(() => window.CatSim?.App?.project);
+  await page.click('#exampleBtn');
+  await expect(page.locator('#exampleSearch')).toBeFocused();
+  const shown = page.locator('#exampleList .example-item:visible');
+  const all = await shown.count();
+  expect(all).toBeGreaterThan(20);
+  await page.keyboard.type('fsr c3');
+  expect(await shown.count()).toBeLessThan(all);
+  for (const t of await shown.allTextContents()) expect(t.toLowerCase()).toMatch(/fsr.*c3|c3.*fsr/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#exampleMenu')).toBeHidden();
+  await page.click('#exampleBtn');
+  await expect(page.locator('#exampleSearch')).toHaveValue(''); // it opens with the whole list again
+  await page.keyboard.type('zzzz');
+  await expect(page.locator('#exampleNone')).toBeVisible();
+  await page.fill('#exampleSearch', 'fsr logger');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#exampleMenu')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => window.CatSim.App.project.name)).toContain('FSR logger');
+  expect(errors).toEqual([]);
+});
+
+test('every part prints a readable name next to each of its pins (for children, not just on hover)', async ({ page }) => {
+  test.setTimeout(90_000);
+  await loadExample(page, 'blink');
+  const types = await page.evaluate(() => Object.keys(window.CatSim.DEFS).filter((t) => !window.CatSim.DEFS[t].board && t !== 'breadboard'));
+  await page.evaluate((ts) => { const A = window.CatSim.App; A.project.components = A.project.components.filter((c: { type: string }) => c.type === 'esp32'); ts.forEach((t: string, i: number) => A.addComponent(t, 40 + (i % 8) * 170, 380 + Math.floor(i / 8) * 260)); A.canvas.renderAll(); }, types);
+  const missing = await page.evaluate(() => {
+    const A = window.CatSim.App, D = window.CatSim.DEFS, out: string[] = [];
+    for (const c of A.project.components) {
+      const d = D[c.type]; if (!d || d.board || d.dip || d.noPinHeaders || d.pinLabels === false) continue;
+      const g = document.querySelector(`.cs-comp[data-id="${c.id}"] .cs-pin-labels`);
+      const n = g ? g.querySelectorAll('text.cs-pin-lbl').length : 0;
+      if (n !== d.pins.length) out.push(`${c.type}: ${n}/${d.pins.length}`);
+    }
+    return out;
+  });
+  expect(missing).toEqual([]);
+  const sample = await page.locator('.cs-comp[data-id] .cs-pin-labels text.cs-pin-lbl').first().evaluate((t) => getComputedStyle(t).fontSize);
+  expect(parseFloat(sample)).toBeGreaterThanOrEqual(8);
 });

@@ -7,12 +7,22 @@ import { Canvas, WIRE_COLORS } from './canvas.js';
 import { View3D } from './view3d.js';
 import { createEditor } from './editor.ts';
 import { normalizeProject, encodeShare, decodeShare } from './project.ts';
+import { inoFile } from './build-real.ts';
+import { guideProgress, startGuide, stopGuide, showAnswer } from './steps.ts';
 import { Scope } from './scope.ts';
 import { Plotter } from './plotter.js';
 import { wireNets } from './analog/nets.ts';
 import { snapToBreadboard } from './contacts.js';
+import { KITS, addKit, kitPresent, linkKits } from './kits.js';
 import { footprint } from './rotation.ts';
 import { spiceLib } from './analog/models.ts';
+// palette thumbnails for the kits
+const KIT_ICONS = {
+  sg_sensors: [8, 24, 40].map((y) => `<circle cx="14" cy="${y}" r="6.5" fill="#2b2f37"/><circle cx="14" cy="${y}" r="4.5" fill="#c9a24a"/><path d="M21 ${y} H34" stroke="#e5484d" stroke-width="1.6"/><rect x="34" y="${y - 2.5}" width="12" height="5" rx="2" fill="#d9b98a" stroke="#8a6a2c" stroke-width=".6"/><path d="M46 ${y} H56" stroke="#5c6370" stroke-width="1.6"/>`).join('') + '<path d="M56 6 V44" stroke="#5c6370" stroke-width="1.6"/>',
+  sg_outputs: '<circle cx="14" cy="13" r="9" fill="#2b2f37"/><circle cx="10.5" cy="11" r="2.6" fill="#e5484d"/><circle cx="17.5" cy="11" r="2.6" fill="#2ecc71"/><circle cx="14" cy="17" r="2.6" fill="#3d8bff"/><rect x="38" y="5" width="16" height="16" rx="2" fill="#c9ced6" stroke="#7d848e"/><circle cx="46" cy="13" r="4.5" fill="#2b2f37"/><circle cx="46" cy="36" r="9" fill="#9aa1ae" stroke="#5c6370"/><rect x="8" y="30" width="14" height="11" rx="1.5" fill="#2b2f37"/><path d="M22 36 H37" stroke="#f39c12" stroke-width="1.6"/>',
+  sg_power: '<rect x="3" y="8" width="26" height="12" rx="5" fill="#b06cff" stroke="#7a3fd0"/><rect x="36" y="6" width="24" height="16" rx="2" fill="#1d5fb5"/><rect x="6" y="30" width="18" height="12" rx="2" fill="#2b2f37"/><rect x="9" y="33" width="7" height="6" rx="1" fill="#e5e7eb"/><rect x="36" y="29" width="24" height="14" rx="2" fill="#1d5fb5"/><path d="M29 14 H36 M48 22 V26 H15 V30 M24 36 H36" stroke="#e5484d" stroke-width="1.6" fill="none"/>',
+};
+
 const $ = (s) => document.querySelector(s);
 const STORE = 'catsim.project.v1';
 const VIEW_STORE = 'catsim.view';
@@ -135,6 +145,7 @@ const App = {
     this.view3d.dirty = true; this.view3d.camFitted = false;
     if (this.view3d.active) requestAnimationFrame(() => this.view3d.fit());
     this.refreshScopeNets(); this.scope.clear(); this.refreshBoardUi(); this.refreshTidy();
+    this._guideRan = false; this._guideCheered = false; this.renderSteps();
     this.renderIot(); this.save();
   },
 
@@ -144,7 +155,10 @@ const App = {
   },
 
   changed({ structure = true } = {}) {
-    if (structure) { this.sim.invalidate(); this.canvas.renderAll(); this.refreshScopeNets(); }
+    if (structure) {
+      this.sim.invalidate(); this.canvas.renderAll(); this.refreshScopeNets();
+      this._guideRan = false; this._guideSince = this.sim.running ? this.sim.millis() : 0; this.renderSteps();
+    }
     this.sim.syncProject();
     this.view3d.dirty = true;
     this.save();
@@ -165,8 +179,22 @@ const App = {
     this.changed();
     this.canvas.select({ kind: 'comp', id: c.id });
   },
+  /** Add a kit (a ready-made group of parts). It wires itself to the ESP32-C3 and to the other kits already there. */
+  addKit(key) {
+    const kit = KITS.find((k) => k.key === key);
+    if (kitPresent(this.project, key) === kit.parts.length) { this.toast(`“${kit.name}” is already on the canvas`); return; }
+    const at = this.view3d.active ? this.view3d.centerPoint() : this.canvas.centerPoint();
+    const r = addKit(this.project, key, { x: Math.round(at.x / 5) * 5, y: Math.round(at.y / 5) * 5 });
+    this.changed(); requestAnimationFrame(() => (this.view3d.active ? this.view3d.fit() : this.canvas.fit()));
+    const whole = KITS.every((k) => kitPresent(this.project, k.key) === k.parts.length);
+    this.toast(!r.board ? `Added “${kit.name}”. Add an ESP32-C3 Super Mini (Boards) and it wires itself to it`
+      : whole ? 'SmartGrip is complete: all three kits are wired together. Its sketch is in Examples → “SmartGrip pressure glove”'
+        : `Added “${kit.name}”, wired to ${r.board}`);
+  },
   addWire(from, to) {
-    if (from.split(':')[0] === to.split(':')[0] && !DEFS[this.project.components.find((c) => c.id === from.split(':')[0]).type].board) { this.toast('Connect pins of different parts'); return; }
+    // a jumper may join two pins of one board, or two holes of one breadboard (rail to row, across the trench)
+    const own = from.split(':')[0] === to.split(':')[0] && DEFS[this.project.components.find((c) => c.id === from.split(':')[0]).type];
+    if (own && !own.board && own.type !== 'breadboard') { this.toast('Connect pins of different parts'); return; }
     if (this.project.wires.some((w) => (w.from === from && w.to === to) || (w.from === to && w.to === from))) return;
     let i = 1; while (this.project.wires.some((w) => w.id === 'w' + i)) i++;
     this.project.wires.push({ id: 'w' + i, from, to });
@@ -204,6 +232,7 @@ const App = {
     this.editor.clear();
     this.term = {}; this.renderTerminal(); this.plotter.clear();
     this.clearConsole(); this.clearAlerts();
+    this._runProblem = false; this._guideRan = false; this._guideSince = 0; this.renderSteps();
     this.setProgram(this.activeBoard || this.primaryId(), { code: this.editor.get() });
     this.sim.start(this.project.code).then((ok) => { if (ok === false) this.showTab('bottom', 'consolePane'); });
   },
@@ -277,6 +306,7 @@ const App = {
 
   frame() {
     if (this.sim.running) {
+      if (this.project.guide && !this._guideRan && !this._runProblem && this.sim.millis() - (this._guideSince || 0) >= 2000) { this._guideRan = true; this.renderSteps(); }
       this.canvas.renderDynamic();
       for (const c of this.project.components) {
         if (c.type === 'buzzer') { const s = DEFS.buzzer.state(c, this.sim); Audio.set(c.id, c.props.muted ? 0 : s.f); }
@@ -332,6 +362,26 @@ const App = {
     return found.length ? `Found ${found.join(', ')}` : 'No .model or .subckt found.';
   },
   // ---------- boards and their programs ----------
+  /** "Build it yourself" (the Steps tab): a checklist of the wires that were taken out. Each ticks itself when its
+   * two pins are joined; the last step ticks when the finished circuit has run for two seconds without a warning. */
+  renderSteps() {
+    const pane = $('#stepsPane'), badge = $('#stepsBadge');
+    const g = guideProgress(this.project, DEFS);
+    if (!g) {
+      badge.hidden = true;
+      pane.innerHTML = `<p>Build it yourself: CatSim takes the wires out of this project and keeps them as the goal. Each wire ticks itself when you put it back.</p>
+        <div class="steps-actions"><button class="btn" data-act="start"${this.project.wires.length ? '' : ' disabled'}>Take the wires out</button></div>`;
+      return;
+    }
+    const wired = g.done === g.steps.length && !g.wrong.length, ran = wired && !!this._guideRan;
+    const total = g.steps.length + 1, done = g.done + (ran ? 1 : 0);
+    badge.hidden = false; badge.textContent = `${done}/${total}`;
+    pane.innerHTML = `<p class="steps-head">${done} of ${total} steps done${done === total ? ': you built it!' : ''}</p>`
+      + g.wrong.map((w) => `<p class="steps-wrong">This wire is not part of the circuit: ${esc(w)}. Remove it.</p>`).join('')
+      + `<ol class="steps-list">${g.steps.map((s) => `<li${s.done ? ' class="done"' : ''}><span>${esc(s.text)}</span></li>`).join('')}<li${ran ? ' class="done"' : ''}><span>Press Start: it runs for 2 seconds with no warning</span></li></ol>`
+      + `<div class="steps-actions"><button class="btn" data-act="answer"${g.done === g.steps.length ? ' disabled' : ''}>Show the answer</button><button class="btn" data-act="stop">Stop building</button></div>`;
+    if (done === total && !this._guideCheered) { this._guideCheered = true; this.toast('All steps done: you built it!'); }
+  },
   boards() { return this.project.components.filter((c) => DEFS[c.type] && DEFS[c.type].board); },
   primaryId() { const b = this.boards()[0]; return b ? b.id : ''; },
   /** type of the board whose program is open in the editor */
@@ -366,6 +416,7 @@ const App = {
     let maxX = 0, minY = Infinity;
     for (const c of this.project.components) { const d = DEFS[c.type]; if (d) { maxX = Math.max(maxX, c.x + d.w); minY = Math.min(minY, c.y); } }
     this.project.components.push({ id, type, x: Math.round((maxX + 80) / 5) * 5, y: Number.isFinite(minY) ? minY : 80, props: {} });
+    if (type === 'esp32c3') linkKits(this.project); // kits waiting for a board wire themselves to it
     if (this.boards().length > 1) this.setProgram(id, { code: type === 'uno' ? UNO_TEMPLATE : ESP_TEMPLATE });
     this.changed(); requestAnimationFrame(() => this.canvas.fit());
     this.switchBoard(id);
@@ -404,7 +455,7 @@ const App = {
         tabs.appendChild(t);
       }
     }
-    document.querySelectorAll('#paletteList .part').forEach((b) => { if (DEFS[b.dataset.type].board) b.title = `Add a ${DEFS[b.dataset.type].name}`; });
+    document.querySelectorAll('#paletteList .part[data-type]').forEach((b) => { if (DEFS[b.dataset.type].board) b.title = `Add a ${DEFS[b.dataset.type].name}`; });
     const c3 = this.boardType() === 'esp32c3';
     document.querySelector('.brand .chip').textContent = uno ? 'UNO' : c3 ? 'ESP32-C3' : 'ESP32';
     $('#serialInput').placeholder = `Message to ${multi ? this.activeBoard : uno ? 'Arduino' : c3 ? 'ESP32-C3' : 'ESP32'} (Enter to send)`;
@@ -468,7 +519,7 @@ const App = {
     }
     out.appendChild(d); while (out.children.length > 300) out.firstChild.remove();
     out.parentElement.scrollTop = out.parentElement.scrollHeight;
-    if (level !== 'info') this.alert(msg, level, board);
+    if (level !== 'info') { this._runProblem = true; this.alert(msg, level, board); }
     if (level !== 'info' && !$('#consolePane').classList.contains('active')) {
       this._unseen = (this._unseen || 0) + 1;
       const b = $('#consoleBadge'); b.hidden = false; b.textContent = this._unseen;
@@ -576,20 +627,23 @@ const App = {
       return `<svg viewBox="-8 -8 ${d.w + 16} ${d.h + 16}" preserveAspectRatio="xMidYMid meet">${d.render(c, { b: 0, angle: 90, f: 0 })}${pins}</svg>`;
     };
     list.innerHTML = PALETTE.map((g) => `<div class="palette-group"><div class="palette-cat">${g.cat}</div>${g.types.map((t) => `<button class="part" draggable="true" data-type="${t}" title="Add ${esc(DEFS[t].name)}">${draw(t)}<span>${esc(DEFS[t].name)}</span></button>`).join('')}</div>`).join('');
+    // kits: ready-made groups of parts, after the boards they wire themselves to
+    list.children[0].insertAdjacentHTML('afterend', `<div class="palette-group"><div class="palette-cat">Kits (ready-wired)</div>${KITS.map((k) => `<button class="part" data-kit="${k.key}" title="${esc(k.hint)}"><svg viewBox="0 0 64 48" aria-hidden="true">${KIT_ICONS[k.key]}</svg><span>${esc(k.name)}</span></button>`).join('')}</div>`);
     list.addEventListener('click', (e) => {
       const b = e.target.closest('.part'); if (!b) return;
-      this.addComponent(b.dataset.type);
+      const kit = b.dataset.kit;
+      if (kit) this.addKit(kit); else this.addComponent(b.dataset.type);
       // on a phone the diagram is above the Parts list: bring it into view so the new part can be seen and moved
-      if (window.matchMedia('(max-width: 900px)').matches && !DEFS[b.dataset.type].board) {
+      if (window.matchMedia('(max-width: 900px)').matches && (kit || !DEFS[b.dataset.type].board)) {
         this.toggleSidebar(true, false); // the sheet closes, so the diagram is what you see next
         $('#stage').scrollIntoView({ behavior: 'smooth', block: 'start' });
-        this.toast(`Added ${DEFS[b.dataset.type].name}: drag it into place, or tap it to set it`);
+        if (!kit) this.toast(`Added ${DEFS[b.dataset.type].name}: drag it into place, or tap it to set it`);
       }
     });
-    list.addEventListener('dragstart', (e) => { const b = e.target.closest('.part'); if (b) { e.dataTransfer.setData('text/catsim-part', b.dataset.type); e.dataTransfer.effectAllowed = 'copy'; } });
+    list.addEventListener('dragstart', (e) => { const b = e.target.closest('.part[data-type]'); if (b) { e.dataTransfer.setData('text/catsim-part', b.dataset.type); e.dataTransfer.effectAllowed = 'copy'; } });
     $('#paletteSearch').addEventListener('input', (e) => {
       const q = e.target.value.trim().toLowerCase();
-      list.querySelectorAll('.part').forEach((b) => { b.hidden = q && !DEFS[b.dataset.type].name.toLowerCase().includes(q) && !b.dataset.type.includes(q); });
+      list.querySelectorAll('.part').forEach((b) => { b.hidden = q && !b.textContent.toLowerCase().includes(q) && !(b.dataset.type || '').includes(q); });
       list.querySelectorAll('.palette-group').forEach((g) => { g.hidden = ![...g.querySelectorAll('.part')].some((b) => !b.hidden); });
     });
   },
@@ -672,9 +726,35 @@ $('#simSpeed').onchange = (e) => this.sim.setSpeed(+e.target.value);
     $('#view3d').onclick = () => this.setView('3d');
     $('#projectName').addEventListener('input', (e) => { this.project.name = e.target.value; this.save(); });
 
-    const sel = $('#exampleSelect');
-    sel.innerHTML += EXAMPLES.map((e) => `<option value="${e.key}">${esc(e.name)}</option>`).join('');
-    sel.onchange = () => { if (sel.value) { this.load(this.fromExample(sel.value)); this.toast(`Loaded “${EXAMPLES.find((e) => e.key === sel.value).name}”`); } sel.value = ''; };
+    // Examples: a button that opens a list with a search box (type a few letters of a part or a topic)
+    const exBtn = $('#exampleBtn'), exMenu = $('#exampleMenu'), exSearch = $('#exampleSearch'), exList = $('#exampleList');
+    exList.innerHTML = EXAMPLES.map((e) => `<button class="example-item" role="option" data-key="${e.key}">${esc(e.name)}</button>`).join('');
+    const exFilter = () => {
+      const words = exSearch.value.toLowerCase().split(/\s+/).filter(Boolean);
+      let shown = 0;
+      for (const b of exList.children) { const t = b.textContent.toLowerCase(); b.hidden = !words.every((w) => t.includes(w)); if (!b.hidden) shown++; }
+      $('#exampleNone').hidden = shown > 0;
+    };
+    const exOpen = (open) => {
+      exMenu.hidden = !open; exBtn.setAttribute('aria-expanded', String(open));
+      if (!open) return;
+      const r = exBtn.getBoundingClientRect(), w = Math.min(440, window.innerWidth - 16); // under the button, kept on the screen
+      Object.assign(exMenu.style, { width: `${w}px`, left: `${Math.max(8, Math.min(r.left, window.innerWidth - w - 8))}px`, top: `${r.bottom + 4}px`, maxHeight: `${window.innerHeight - r.bottom - 12}px` });
+      exSearch.value = ''; exFilter(); exList.scrollTop = 0; exSearch.focus();
+    };
+    const exLoad = (key) => { exOpen(false); this.load(this.fromExample(key)); this.toast(`Loaded “${EXAMPLES.find((e) => e.key === key).name}”`); };
+    exBtn.onclick = () => exOpen(exMenu.hidden);
+    exSearch.addEventListener('input', exFilter);
+    exList.addEventListener('click', (e) => { const b = e.target.closest('.example-item'); if (b) exLoad(b.dataset.key); });
+    exMenu.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.stopPropagation(); exOpen(false); exBtn.focus(); return; }
+      const items = [...exList.children].filter((b) => !b.hidden), i = items.indexOf(document.activeElement);
+      if (e.key === 'Enter' && e.target === exSearch && items[0]) exLoad(items[0].dataset.key); // Enter takes the first match
+      else if (e.key === 'ArrowDown' && items.length) { e.preventDefault(); items[Math.min(i + 1, items.length - 1)].focus(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); (i > 0 ? items[i - 1] : exSearch).focus(); }
+    });
+    document.addEventListener('pointerdown', (e) => { if (!exMenu.hidden && !exMenu.contains(e.target) && !exBtn.contains(e.target)) exOpen(false); });
+    window.addEventListener('resize', () => exOpen(false));
 
     $('#btnNew').onclick = () => {
       if (!confirm('Start a new empty project? The current one will be replaced (export it first to keep it).')) return;
@@ -686,20 +766,22 @@ $('#simSpeed').onchange = (e) => this.sim.setSpeed(+e.target.value);
       a.download = (this.project.name || 'catsim').replace(/[^\w-]+/g, '_') + '.catsim.json'; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     };
-    // the sketch of the board open in the editor, ready for the Arduino IDE (File → Open), with the wiring as a comment
+    // the sketch of the board open in the editor, ready for the Arduino IDE (File → Open), with the parts to buy and the wiring as comments
     $('#btnIno').onclick = () => {
-      const id = this.activeBoard || this.primaryId(), board = this.project.components.find((c) => c.id === id);
-      const code = this.editor.get();
-      const wiring = this.project.wires.filter((w) => w.from.startsWith(id + ':') || w.to.startsWith(id + ':')).map((w) => `//   ${w.from}  ->  ${w.to}`);
-      const boardName = board ? DEFS[board.type].name : 'board';
-      const ide = board && board.type === 'uno' ? 'Arduino Uno' : board && board.type === 'esp32c3' ? 'ESP32C3 Dev Module (or "Nologo ESP32C3 Super Mini")' : 'ESP32 Dev Module';
-      const head = `// ${this.project.name} — exported from CatSim for the Arduino IDE\n// Board: ${boardName}  (Tools → Board → ${ide})\n// Libraries used by #include lines: install them with Tools → Manage Libraries.\n${wiring.length ? `// Wiring:\n${wiring.join('\n')}\n` : ''}\n`;
+      const id = this.activeBoard || this.primaryId();
       const name = (this.project.name || 'sketch').replace(/[^\w-]+/g, '_');
-      const blob = new Blob([head + code], { type: 'text/plain' });
+      const blob = new Blob([inoFile(this.project, id, this.editor.get(), DEFS)], { type: 'text/plain' });
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.ino`; a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      this.toast('Sketch downloaded: open it in the Arduino IDE and press Upload');
+      this.toast('Sketch downloaded with its parts list and wiring: open it in the Arduino IDE and press Upload');
     };
+    $('#stepsPane').addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-act]'); if (!btn) return;
+      if (btn.dataset.act === 'start') { startGuide(this.project); this._guideCheered = false; }
+      else if (btn.dataset.act === 'answer') showAnswer(this.project, DEFS);
+      else stopGuide(this.project);
+      this.canvas.select(null); this.changed();
+    });
     $('#btnImport').onclick = () => $('#fileInput').click();
     $('#fileInput').onchange = async (e) => {
       const f = e.target.files[0]; e.target.value = ''; if (!f) return;

@@ -1,4 +1,6 @@
 /* CatSim — examples for the built-in Arduino libraries. ESP32 at (300, 80): left pins x=300, right pins x=450. */
+import { kitCircuit } from './kits.js';
+
 const esp = { id: 'esp', type: 'esp32', x: 300, y: 80, props: {} };
 const W = (from, to, color) => ({ from, to, ...(color ? { color } : {}) });
 const led = (id, x, y, color) => ({ id, type: 'led', x, y, props: { color } });
@@ -8,50 +10,18 @@ const ledWires = (pin, r, l, gnd = 'esp:GND.R') => [W(pin, `${r}:1`), W(`${r}:2`
 
 export const LIB_EXAMPLES = [
   {
-    key: 'glove', name: 'Pressure glove: ESP32-C3 + 3 FSRs + RGB LED + vibration (battery powered)',
-    components: [
-      { id: 'c3', type: 'esp32c3', x: 400, y: 60, props: { power: 'pins' } },
-      { id: 'bat1', type: 'battery', x: -80, y: 360, props: { type: '18650 Li-ion (3.7 V)', charge: 80 } },
-      { id: 'chg1', type: 'tp4056', x: -90, y: 230, props: { usb: false } },
-      { id: 'sw1', type: 'slide_switch', x: 110, y: 40, props: { on: true } },
-      { id: 'reg1', type: 'buckboost', x: 220, y: 150, props: {} },
-      { id: 'f1', type: 'fsr', x: 170, y: 330, props: { force: 0 } }, { id: 'rf1', type: 'resistor', x: 150, y: 460, props: { ohms: 10000 } },
-      { id: 'f2', type: 'fsr', x: 240, y: 330, props: { force: 0 } }, { id: 'rf2', type: 'resistor', x: 230, y: 490, props: { ohms: 10000 } },
-      { id: 'f3', type: 'fsr', x: 310, y: 330, props: { force: 0 } }, { id: 'rf3', type: 'resistor', x: 310, y: 520, props: { ohms: 10000 } },
-      { id: 'rgb1', type: 'rgb_led', x: 640, y: -40, props: { common: 'anode' } },
-      { id: 'r1', type: 'resistor', x: 530, y: 60, props: { ohms: 220 } },
-      { id: 'r2', type: 'resistor', x: 530, y: 90, props: { ohms: 220 } },
-      { id: 'r3', type: 'resistor', x: 530, y: 120, props: { ohms: 220 } },
-      { id: 'btn1', type: 'button', x: 560, y: 220, props: { color: 'blue' } },
-      { id: 'm1', type: 'vibmotor', x: 700, y: 330, props: {} },
-      { id: 'q1', type: 'nmos', x: 600, y: 410, props: { model: 'AO3400', spice: '' } },
-      { id: 'rg', type: 'resistor', x: 470, y: 330, props: { ohms: 100 } },
-      { id: 'rpd', type: 'resistor', x: 500, y: 480, props: { ohms: 100000 } },
-      { id: 'd1', type: 'diode', x: 760, y: 440, props: { model: '1N5819', spice: '' } },
-    ],
-    wires: [
-      W('bat1:+', 'chg1:B+', 'red'), W('bat1:-', 'chg1:B-', 'black'),
-      W('chg1:OUT+', 'sw1:COM', 'red'), W('sw1:B', 'reg1:VIN', 'red'), W('chg1:OUT-', 'reg1:GND', 'black'),
-      W('reg1:VOUT', 'c3:3V3', 'orange'), W('reg1:GND2', 'c3:GND', 'black'),
-      W('f1:1', 'c3:3V3', 'orange'), W('f1:2', 'c3:IO0'), W('rf1:1', 'c3:IO0'), W('rf1:2', 'c3:GND', 'black'),
-      W('f2:1', 'c3:3V3', 'orange'), W('f2:2', 'c3:IO1'), W('rf2:1', 'c3:IO1'), W('rf2:2', 'c3:GND', 'black'),
-      W('f3:1', 'c3:3V3', 'orange'), W('f3:2', 'c3:IO3'), W('rf3:1', 'c3:IO3'), W('rf3:2', 'c3:GND', 'black'),
-      W('rgb1:COM', 'c3:3V3', 'orange'), W('rgb1:R', 'r1:2', 'red'), W('r1:1', 'c3:IO5', 'red'), W('rgb1:G', 'r2:2', 'green'), W('r2:1', 'c3:IO6', 'green'),
-      W('rgb1:B', 'r3:2', 'blue'), W('r3:1', 'c3:IO7', 'blue'),
-      W('btn1:1', 'c3:IO10'), W('btn1:2', 'c3:GND', 'black'),
-      W('m1:+', 'c3:3V3', 'orange'), W('m1:-', 'q1:D'), W('q1:S', 'c3:GND', 'black'),
-      W('c3:IO4', 'rg:1', 'purple'), W('rg:2', 'q1:G', 'purple'), W('q1:G', 'rpd:1'), W('rpd:2', 'c3:GND', 'black'),
-      W('d1:K', 'm1:+'), W('d1:A', 'm1:-'),
-    ],
+    // the three SmartGrip kits on an ESP32-C3 (see kits.js): the same parts and wires the Parts list adds
+    key: 'glove', name: 'SmartGrip pressure glove: ESP32-C3 + 3 FSRs + RGB LED + vibration (battery powered)',
+    ...kitCircuit(500, 260),
     code: `// Pressure glove: three FSR fingertips on an ESP32-C3 Super Mini, powered by an 18650 cell
 // (TP4056 charger -> ON/OFF switch -> 3.3 V buck-boost -> the board's 3V3 pin).
 // Green = light touch, yellow = firm, red = too hard (and the motor buzzes).
 // Drag the FSR force sliders (or press an FSR with the mouse). The button re-calibrates with no touch.
 // Open the Plotter tab to see the three fingers.
 const int FSR_PINS[3] = {0, 1, 3};   // ADC1 pins
-const int LED_R = 5, LED_G = 6, LED_B = 7;   // common-anode RGB LED: LOW = on
-const int MOTOR = 4;                 // AO3400 gate (100 ohm in series, 100k pull-down)
-const int BUTTON = 10;               // to GND, internal pull-up
+const int LED_R = 4, LED_G = 5, LED_B = 6;   // common-anode RGB LED: LOW = on
+const int MOTOR = 10;                // AO3400 gate (100 ohm in series, 100k pull-down)
+const int BUTTON = 7;                // CAL button to GND, internal pull-up
 int baseline[3] = {0, 0, 0};
 
 void setColor(bool r, bool g, bool b) {
@@ -90,6 +60,90 @@ void loop() {
   else if (peak > 200) { setColor(false, true, false); digitalWrite(MOTOR, LOW); }
   else { setColor(false, false, false); digitalWrite(MOTOR, LOW); }
   delay(50);
+}
+`,
+  },
+  {
+    key: 'fsrlog', name: 'FSR logger: ESP32-C3 + 3 force sensors, values in the Terminal',
+    components: [
+      { id: 'c3', type: 'esp32c3', x: 300, y: 300, props: { power: 'usb' } },
+      { id: 'f1', type: 'fsr', x: 430, y: 60, props: { force: 0 } }, { id: 'rf1', type: 'resistor', x: 400, y: 200, props: { ohms: 10000 } },
+      { id: 'f2', type: 'fsr', x: 560, y: 60, props: { force: 0 } }, { id: 'rf2', type: 'resistor', x: 530, y: 200, props: { ohms: 10000 } },
+      { id: 'f3', type: 'fsr', x: 690, y: 60, props: { force: 0 } }, { id: 'rf3', type: 'resistor', x: 660, y: 200, props: { ohms: 10000 } },
+    ],
+    // each FSR: pin 1 to 3V3, pin 2 to its ADC pin and, through 10 k, to GND
+    wires: [
+      W('f1:1', 'c3:3V3', '#ff4d4d'), W('f1:2', 'c3:IO4', '#b06cff'), W('f1:2', 'rf1:2', '#b06cff'), W('rf1:1', 'c3:GND', '#5c6370'),
+      W('f2:1', 'c3:3V3', '#ff4d4d'), W('f2:2', 'c3:IO3', '#ffd60a'), W('f2:2', 'rf2:2', '#ffd60a'), W('rf2:1', 'c3:GND', '#5c6370'),
+      W('f3:1', 'c3:3V3', '#ff4d4d'), W('f3:2', 'c3:IO2', '#2ecc71'), W('f3:2', 'rf3:2', '#2ecc71'), W('rf3:1', 'c3:GND', '#5c6370'),
+    ],
+    code: `// FSR logger: three force sensors (FSR 402) on an ESP32-C3 Super Mini, powered over USB.
+// Each FSR goes from 3V3 to an ADC pin, with a 10 k resistor from that pin to GND (a voltage divider).
+// The harder you press, the lower the FSR's resistance and the higher the reading (0 to 4095).
+// Press an FSR with the mouse, or select it and drag its Force slider. The Plotter tab graphs the three values.
+const int FSR_PINS[3] = {4, 3, 2};   // GPIO4, GPIO3, GPIO2 (ADC1)
+
+void setup() {
+  Serial.begin(115200);
+  Serial.println("FSR logger ready");
+}
+
+void loop() {
+  for (int i = 0; i < 3; i++) {
+    Serial.print("fsr"); Serial.print(i + 1); Serial.print(":");
+    Serial.print(analogRead(FSR_PINS[i]));
+    Serial.print(" ");
+  }
+  Serial.println();
+  delay(200);
+}
+`,
+  },
+  {
+    key: 'buckboost', name: 'Buck-boost regulator: steady 3.3 V from a draining battery',
+    components: [
+      { id: 'c3', type: 'esp32c3', x: 500, y: 200, props: { power: 'pins' } },
+      { id: 'bat1', type: 'battery', x: 120, y: 300, props: { type: '18650 Li-ion (3.7 V)', charge: 100 } },
+      { id: 'reg1', type: 'buckboost', x: 330, y: 180, props: {} },
+      { id: 'r1', type: 'resistor', x: 330, y: 300, props: { ohms: 10000 } }, { id: 'r2', type: 'resistor', x: 430, y: 300, props: { ohms: 10000 } },
+      { id: 'r3', type: 'resistor', x: 610, y: 120, props: { ohms: 10000 } }, { id: 'r4', type: 'resistor', x: 710, y: 120, props: { ohms: 10000 } },
+    ],
+    wires: [
+      W('bat1:+', 'reg1:VIN', '#ff4d4d'), W('bat1:-', 'reg1:GND', '#5c6370'),
+      W('reg1:VOUT', 'c3:3V3', '#f39c12'), W('reg1:GND2', 'c3:GND', '#5c6370'),
+      // two 10 k halve each voltage, so a 4.2 V battery stays inside the ADC's range
+      W('bat1:+', 'r1:1', '#ff4d4d'), W('r1:2', 'r2:1', '#3d8bff'), W('r2:1', 'c3:IO0', '#3d8bff'), W('r2:2', 'c3:GND', '#5c6370'),
+      W('c3:3V3', 'r3:1', '#f39c12'), W('r3:2', 'r4:1', '#2ecc71'), W('r3:2', 'c3:IO1', '#2ecc71'), W('r4:2', 'c3:GND', '#5c6370'),
+    ],
+    code: `// Buck-boost regulator: an 18650 cell falls from 4.2 V (full) to 3.0 V (empty), but the board needs 3.3 V.
+// The regulator steps the voltage DOWN while the battery is above 3.3 V (buck) and UP when it is below (boost).
+// Select the battery and drag its Charge slider: the battery voltage changes, the output stays at 3.3 V.
+// Each voltage is read through two 10 k resistors that halve it. The Plotter tab graphs both.
+const int PIN_BATTERY = 0;   // GPIO0: half the battery voltage
+const int PIN_OUTPUT = 1;    // GPIO1: half the regulator's output
+
+float volts(int pin) {
+  return analogRead(pin) * 3.3 / 4095.0 * 2.0;   // ADC counts -> volts, times 2 for the divider
+}
+
+void setup() {
+  Serial.begin(115200);
+  Serial.println("Buck-boost demo ready");
+}
+
+int lastMode = -1;   // 1 = buck, 0 = boost
+
+void loop() {
+  float battery = volts(PIN_BATTERY);
+  float output = volts(PIN_OUTPUT);
+  int mode = battery > output ? 1 : 0;
+  if (mode != lastMode) {
+    Serial.println(mode ? "Battery above 3.3 V: stepping down (buck)" : "Battery below 3.3 V: stepping up (boost)");
+    lastMode = mode;
+  }
+  Serial.print("battery:"); Serial.print(battery, 2);
+  Serial.print(" output:"); Serial.println(output, 2);
+  delay(500);
 }
 `,
   },
@@ -311,7 +365,7 @@ void loop() {
   },
   {
     key: 'keypad', name: 'Keypad door lock (Keypad + servo)',
-    components: [esp, { id: 'keypad1', type: 'keypad', x: 70, y: 120, props: {} },
+    components: [esp, { id: 'keypad1', type: 'keypad', x: 10, y: 120, props: {} },
       { id: 'servo1', type: 'servo', x: 560, y: 220, props: {} },
       res('r1', 500, 70), led('led1', 600, 0, 'green'), res('r2', 500, 110), led('led2', 640, 0, 'red')],
     wires: [W('keypad1:R1', 'esp:D13'), W('keypad1:R2', 'esp:D12'), W('keypad1:R3', 'esp:D14'), W('keypad1:R4', 'esp:D27'),
@@ -785,9 +839,10 @@ void loop() {
   },
   {
     key: 'env-modules', name: 'Sound, soil moisture and gas sensor modules',
-    components: [esp, { id: 'mic1', type: 'sound', x: 560, y: 220, props: { level: 0.2, threshold: 0.6 } },
-      { id: 'soil1', type: 'soil', x: 660, y: 220, props: { moisture: 0.4, threshold: 0.5 } },
-      { id: 'gas1', type: 'mq2', x: 160, y: 330, props: { gas: 0.1, threshold: 0.5 } }],
+    // the modules lie to the left of the board, their header pins towards it
+    components: [esp, { id: 'mic1', type: 'sound', x: 40, y: 40, props: { level: 0.2, threshold: 0.6 } },
+      { id: 'soil1', type: 'soil', x: -190, y: 130, props: { moisture: 0.4, threshold: 0.5 } },
+      { id: 'gas1', type: 'mq2', x: 50, y: 240, props: { gas: 0.1, threshold: 0.5 } }],
     wires: [W('mic1:VCC', 'esp:3V3', 'red'), W('mic1:GND', 'esp:GND.R', 'black'), W('mic1:AO', 'esp:D34'), W('mic1:DO', 'esp:D23'),
       W('soil1:VCC', 'esp:3V3', 'red'), W('soil1:GND', 'esp:GND.R', 'black'), W('soil1:AO', 'esp:D35'), W('soil1:DO', 'esp:D22'),
       W('gas1:VCC', 'esp:3V3', 'red'), W('gas1:GND', 'esp:GND.L', 'black'), W('gas1:AO', 'esp:D32'), W('gas1:DO', 'esp:D33')],
@@ -806,6 +861,36 @@ void loop() {
   if (digitalRead(22) == LOW) Serial.println("soil is wet");
   if (digitalRead(33) == LOW) Serial.println("GAS ALARM");
   delay(200);
+}
+`,
+  },
+  {
+    key: 'detect-modules', name: 'Flame, light, line and rain sensor modules',
+    components: [esp, { id: 'flame1', type: 'flame', x: 20, y: 10, props: { flame: 0, threshold: 0.5 } },
+      { id: 'light1', type: 'light', x: 56, y: 90, props: { light: 0.3, threshold: 0.5 } },
+      { id: 'line1', type: 'line', x: 56, y: 170, props: { reflect: 0.9, threshold: 0.5 } },
+      { id: 'rain1', type: 'rain', x: -170, y: 250, props: { rain: 0, threshold: 0.5 } }],
+    wires: [W('flame1:VCC', 'esp:3V3', 'red'), W('flame1:GND', 'esp:GND.L', 'black'), W('flame1:AO', 'esp:D34'), W('flame1:DO', 'esp:D23'),
+      W('light1:VCC', 'esp:3V3', 'red'), W('light1:GND', 'esp:GND.L', 'black'), W('light1:AO', 'esp:D35'), W('light1:DO', 'esp:D22'),
+      W('line1:VCC', 'esp:3V3', 'red'), W('line1:GND', 'esp:GND.L', 'black'), W('line1:AO', 'esp:D32'), W('line1:DO', 'esp:D21'),
+      W('rain1:VCC', 'esp:3V3', 'red'), W('rain1:GND', 'esp:GND.L', 'black'), W('rain1:AO', 'esp:D33'), W('rain1:DO', 'esp:D19')],
+    code: `// Four more LM393 sensor modules. On these, AO goes DOWN as the thing they sense gets stronger,
+// and DO goes LOW past the blue trimmer's threshold. Drag their sliders while it runs.
+void setup() {
+  Serial.begin(115200);
+  pinMode(23, INPUT); pinMode(22, INPUT); pinMode(21, INPUT); pinMode(19, INPUT);
+}
+
+void loop() {
+  Serial.print("flame:"); Serial.print(analogRead(34));
+  Serial.print(" light:"); Serial.print(analogRead(35));
+  Serial.print(" line:"); Serial.print(analogRead(32));
+  Serial.print(" rain:"); Serial.println(analogRead(33));
+  if (digitalRead(23) == LOW) Serial.println("FIRE!");
+  if (digitalRead(22) == LOW) Serial.println("it is bright");
+  if (digitalRead(21) == HIGH) Serial.println("on the black line");
+  if (digitalRead(19) == LOW) Serial.println("it is raining");
+  delay(300);
 }
 `,
   },
